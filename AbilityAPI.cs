@@ -1,6 +1,8 @@
+using System.Linq;
 using Unity.Entities;
 using Stunlock.Core;
 using ProjectM;
+using CustomAbilities.Resources;
 using CustomAbilities.Services;
 
 namespace CustomAbilities;
@@ -89,6 +91,14 @@ public static class AbilityAPI
   public static void ClearAllItemAbilities(Entity itemEntity)
     => AbilityService.ClearAllItemAbilities(itemEntity);
 
+  // --- Item ability queries ---
+
+  public static int GetItemAbility(Entity itemEntity, AbilityTypeEnum slot)
+    => AbilityService.GetItemAbility(itemEntity, slot);
+
+  public static int[] GetAllItemAbilities(Entity itemEntity)
+    => AbilityService.GetAllItemAbilities(itemEntity);
+
   // --- Buff-level application ---
 
   public static void ApplyAbilities(Entity playerEntity, Entity buffEntity, int[] abilitySlotPrefabGUIDs, int priority = 1)
@@ -102,11 +112,24 @@ public static class AbilityAPI
   public static void RefreshEquipBuff(Entity playerEntity)
     => Core.StartCoroutine(AbilityService.RefreshEquipBuff(playerEntity));
 
+  // --- Spell Pool Entry ---
+
+  /// <summary>
+  /// A spell entry with an optional user-friendly alias.
+  /// </summary>
+  public class SpellPoolEntry
+  {
+    public int PrefabGuid { get; set; }
+    public string Alias { get; set; }
+  }
+
   // --- Spell Pool ---
 
-  // Spell pool providers registered by other mods.
-  // Each provider receives a player entity and returns a list of spell PrefabGUID hashes available to that player.
-  private static readonly List<Func<Entity, List<int>>> _spellPoolProviders = new();
+  // Legacy spell pool providers returning raw GUID lists.
+  private static readonly List<Func<Entity, List<int>>> _legacySpellPoolProviders = new();
+
+  // New spell pool providers returning rich entries with optional aliases.
+  private static readonly List<Func<Entity, List<SpellPoolEntry>>> _spellPoolEntryProviders = new();
 
   /// <summary>
   /// Register a spell pool provider that returns spell PrefabGUID hashes available to a player.
@@ -115,24 +138,53 @@ public static class AbilityAPI
   /// </summary>
   public static void RegisterSpellPoolProvider(Func<Entity, List<int>> provider)
   {
-    _spellPoolProviders.Add(provider);
+    _legacySpellPoolProviders.Add(provider);
   }
 
   /// <summary>
-  /// Get all spells available to a player from all registered providers. Deduplicated, excludes 0 entries.
+  /// Register a spell pool provider that returns rich spell entries with optional aliases.
   /// </summary>
-  public static List<int> GetAvailableSpells(Entity playerEntity)
+  public static void RegisterSpellPoolProvider(Func<Entity, List<SpellPoolEntry>> provider)
   {
-    var spells = new HashSet<int>();
-    foreach (var provider in _spellPoolProviders)
+    _spellPoolEntryProviders.Add(provider);
+  }
+
+  /// <summary>
+  /// Get all spell entries available to a player from all registered providers.
+  /// Deduplicated by PrefabGuid — new-style entries override legacy ones for the same GUID.
+  /// Excludes 0 entries.
+  /// </summary>
+  public static List<SpellPoolEntry> GetAvailableSpellEntries(Entity playerEntity)
+  {
+    var map = new Dictionary<int, SpellPoolEntry>();
+
+    foreach (var provider in _legacySpellPoolProviders)
     {
       var result = provider(playerEntity);
       if (result != null)
         foreach (var guid in result)
-          if (guid != 0)
-            spells.Add(guid);
+          if (guid != 0 && !map.ContainsKey(guid))
+            map[guid] = new SpellPoolEntry { PrefabGuid = guid };
     }
-    return spells.ToList();
+
+    foreach (var provider in _spellPoolEntryProviders)
+    {
+      var result = provider(playerEntity);
+      if (result != null)
+        foreach (var entry in result)
+          if (entry.PrefabGuid != 0)
+            map[entry.PrefabGuid] = entry;
+    }
+
+    return map.Values.ToList();
+  }
+
+  /// <summary>
+  /// Get all spells available to a player as raw GUIDs. Backward-compatible wrapper.
+  /// </summary>
+  public static List<int> GetAvailableSpells(Entity playerEntity)
+  {
+    return GetAvailableSpellEntries(playerEntity).Select(e => e.PrefabGuid).ToList();
   }
 
   /// <summary>
@@ -140,13 +192,73 @@ public static class AbilityAPI
   /// </summary>
   public static bool HasAvailableSpell(Entity playerEntity, int spellPrefabGuid)
   {
-    foreach (var provider in _spellPoolProviders)
+    if (spellPrefabGuid == 0) return false;
+
+    foreach (var provider in _legacySpellPoolProviders)
     {
       var result = provider(playerEntity);
       if (result != null && result.Contains(spellPrefabGuid))
         return true;
     }
+
+    foreach (var provider in _spellPoolEntryProviders)
+    {
+      var result = provider(playerEntity);
+      if (result != null && result.Any(e => e.PrefabGuid == spellPrefabGuid))
+        return true;
+    }
+
     return false;
+  }
+
+  /// <summary>
+  /// Resolve a spell identifier string to a PrefabGUID using available spell pool entries
+  /// and PrefabGUIDs reflection. Tries: direct int parse, exact alias match, exact name match,
+  /// then fuzzy contains match. Returns null if no match found.
+  /// </summary>
+  public static int? ResolveSpellIdentifier(Entity playerEntity, string identifier)
+  {
+    if (string.IsNullOrWhiteSpace(identifier)) return null;
+
+    // 1. Try direct int parse
+    if (int.TryParse(identifier, out int guid))
+      return guid;
+
+    var lowerId = identifier.ToLowerInvariant();
+    var entries = GetAvailableSpellEntries(playerEntity);
+
+    // 2. Exact alias match
+    var exactAlias = entries.FirstOrDefault(e =>
+      !string.IsNullOrEmpty(e.Alias) && string.Equals(e.Alias, identifier, StringComparison.OrdinalIgnoreCase));
+    if (exactAlias != null) return exactAlias.PrefabGuid;
+
+    // 3. Exact name match via PrefabGUIDs reflection
+    var allGuids = PrefabGUIDsExtensions.GetAllPrefabGuidsAsDictionary();
+    foreach (var kvp in allGuids)
+    {
+      if (string.Equals(kvp.Key, identifier, StringComparison.OrdinalIgnoreCase))
+        return kvp.Value.GuidHash;
+    }
+
+    // 4. Fuzzy match — collect all candidates
+    var candidates = new List<(string label, int guid)>();
+
+    foreach (var entry in entries)
+    {
+      if (!string.IsNullOrEmpty(entry.Alias) && entry.Alias.ToLowerInvariant().Contains(lowerId))
+        candidates.Add((entry.Alias, entry.PrefabGuid));
+    }
+
+    foreach (var kvp in allGuids)
+    {
+      if (kvp.Key.ToLowerInvariant().Contains(lowerId))
+        candidates.Add((kvp.Key, kvp.Value.GuidHash));
+    }
+
+    if (candidates.Count == 1)
+      return candidates[0].guid;
+
+    return null;
   }
 
   // --- Utility ---

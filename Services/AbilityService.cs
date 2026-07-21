@@ -4,6 +4,7 @@ using ProjectM;
 using CustomAbilities.Resources;
 using UnityEngine;
 using System.Collections;
+using System.Linq;
 using ProjectM.Network;
 using Il2CppSystem;
 using Unity.Mathematics;
@@ -358,6 +359,23 @@ public static class AbilityService
     ItemDataService.MarkDirty();
   }
 
+  public static int GetItemAbility(Entity itemEntity, AbilityTypeEnum slot)
+  {
+    var itemData = ItemDataService.GetItemData(itemEntity);
+
+    if (itemData.AbilityGUIDs == null)
+      return 0;
+
+    return itemData.AbilityGUIDs[(int)slot];
+  }
+
+  public static int[] GetAllItemAbilities(Entity itemEntity)
+  {
+    var itemData = ItemDataService.GetItemData(itemEntity);
+
+    return itemData.AbilityGUIDs;
+  }
+
   public static void ApplyAbilities(Entity playerEntity, Entity buffEntity, int[] abilitySlotPrefabGUIDs, int groupPriority = 1)
   {
     // first we want to get the abilities for the associated player
@@ -585,6 +603,15 @@ public static class AbilityService
     }
   }
 
+  static string FormatCategoryMessage(List<string> categories)
+  {
+    if (categories.Count == weaponCategories.Count)
+      return "on all weapon categories";
+    if (categories.Count == 1)
+      return $"on {categories[0]}";
+    return $"on categories: {string.Join(", ", categories)}";
+  }
+
   public static CommandResult SpellAssignCommand(int placementId, int prefabGuid, Entity playerEntity)
   {
     PrefabGUID abilityPrefabGuid = new PrefabGUID(prefabGuid);
@@ -599,17 +626,33 @@ public static class AbilityService
       return new() { Success = false, Message = "Invalid slot (<color=white>0</color> for Attack, <color=white>1</color> for Q, <color=white>2</color> for E, <color=white>3</color> for Dash, <color=white>4</color> for Spell 1, <color=white>5</color> for Spell 2, <color=white>6</color> for Ultimate)" };
     }
 
-    string equippedCategory = PlayerService.GetEquippedWeaponCategory(playerEntity);
-    SetAbilityForAllCategories(playerEntity, slot, abilityPrefabGuid, out string warningMessage);
+    if (!Plugin.SpellAssignAllowedSlots.Contains(placementId))
+    {
+      var allowed = string.Join(", ", Plugin.SpellAssignAllowedSlots.OrderBy(x => x));
+      return new() { Success = false, Message = $"Slot {placementId} is not allowed for spell assignment. Allowed slots: {allowed}." };
+    }
+
+    var allowedCategories = Plugin.SpellAssignAllowedCategories;
+    string warningMessage = null;
+    foreach (var category in allowedCategories)
+    {
+      SetAbility(playerEntity, slot, abilityPrefabGuid, category, out string catWarning);
+      if (catWarning != null && warningMessage == null)
+      {
+        warningMessage = catWarning;
+      }
+    }
+
     string prefabName = PrefabGUIDsExtensions.GetPrefabGUIDName(abilityPrefabGuid);
     string playerName = playerEntity.GetUser().CharacterName.ToString();
+    string categoriesMsg = FormatCategoryMessage(allowedCategories);
 
     return new()
     {
       Success = true,
       Message = warningMessage != null
-        ? $"{warningMessage} Assigned {prefabName} to slot {slot} for {playerName} on all weapon categories."
-        : $"Assigned {prefabName} to slot {slot} for {playerName} on all weapon categories."
+        ? $"{warningMessage} Assigned {prefabName} to slot {slot} for {playerName} {categoriesMsg}."
+        : $"Assigned {prefabName} to slot {slot} for {playerName} {categoriesMsg}."
     };
   }
 
@@ -620,9 +663,20 @@ public static class AbilityService
       return new() { Success = false, Message = "Invalid slot (<color=white>0</color> for Attack, <color=white>1</color> for Q, <color=white>2</color> for E, <color=white>3</color> for Dash, <color=white>4</color> for Spell 1, <color=white>5</color> for Spell 2, <color=white>6</color> for Ultimate)" };
     }
 
-    string playerName = playerEntity.GetUser().CharacterName.ToString();
-    ClearAbilitySlotForAllCategories(playerEntity, slot);
+    if (!Plugin.SpellAssignAllowedSlots.Contains(placementId))
+    {
+      var allowed = string.Join(", ", Plugin.SpellAssignAllowedSlots.OrderBy(x => x));
+      return new() { Success = false, Message = $"Slot {placementId} is not allowed for spell assignment. Allowed slots: {allowed}." };
+    }
 
-    return new() { Success = true, Message = $"Cleared ability slot {slot} for {playerName} on all weapon categories." };
+    string playerName = playerEntity.GetUser().CharacterName.ToString();
+    var allowedCategories = Plugin.SpellAssignAllowedCategories;
+    foreach (var category in allowedCategories)
+    {
+      ClearAbilitySlot(playerEntity, slot, category);
+    }
+
+    string categoriesMsg = FormatCategoryMessage(allowedCategories);
+    return new() { Success = true, Message = $"Cleared ability slot {slot} for {playerName} {categoriesMsg}." };
   }
 }

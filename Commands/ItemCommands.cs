@@ -8,7 +8,7 @@ namespace CustomAbilities.Commands;
 [CommandGroup("abilities", "ab")]
 internal static class ItemCommands
 {
-  [Command("item set", "ias", "Set abilities on the currently held item", adminOnly: true)]
+  [Command("item set", "ias", description: "Set abilities on the currently held item", adminOnly: true)]
   public static void SetItemAbilitiesCommand(ChatCommandContext ctx, int placementId, int prefabGUID)
   {
     if (!AbilityService.PlacementIdToAbilityType.TryGetValue(placementId, out var slot))
@@ -37,7 +37,7 @@ internal static class ItemCommands
     }
   }
 
-  [Command("item clear", "iac", "Clear abilities on the currently held item", adminOnly: true)]
+  [Command("item clear", "iac", description: "Clear abilities on the currently held item", adminOnly: true)]
   public static void ClearItemAbilitiesCommand(ChatCommandContext ctx, int placementId)
   {
     if (!AbilityService.PlacementIdToAbilityType.TryGetValue(placementId, out var slot))
@@ -59,7 +59,7 @@ internal static class ItemCommands
     ctx.Reply($"Cleared ability on held item in slot {placementId}.");
   }
 
-  [Command("item clearall", "iaca", "Clear all abilities on the currently held item", adminOnly: true)]
+  [Command("item clearall", "iaca", description: "Clear all abilities on the currently held item", adminOnly: true)]
   public static void ClearAllItemAbilitiesCommand(ChatCommandContext ctx)
   {
     Entity playerEntity = ctx.Event.SenderCharacterEntity;
