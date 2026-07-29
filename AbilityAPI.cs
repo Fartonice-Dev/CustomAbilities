@@ -121,6 +121,8 @@ public static class AbilityAPI
   {
     public int PrefabGuid { get; set; }
     public string Alias { get; set; }
+    public int[] AllowedSlots { get; set; }
+    public int[] RestrictedSlots { get; set; }
   }
 
   // --- Spell Pool ---
@@ -268,4 +270,27 @@ public static class AbilityAPI
 
   public static string GetEquippedWeaponCategory(Entity playerEntity)
     => PlayerService.GetEquippedWeaponCategory(playerEntity);
+
+  // --- Equipped ability queries ---
+
+  public static PrefabGUID GetEquippedAbilityPrefabGuid(Entity playerEntity, AbilityTypeEnum targetSlot)
+    => AbilityService.GetEquippedAbilityPrefabGuid(playerEntity, targetSlot);
+
+  // --- Casting ---
+
+  public static void CastAbility(Entity casterEntity, PrefabGUID abilityGroupPrefab)
+    => AbilityService.CastAbility(casterEntity, abilityGroupPrefab);
+
+  // --- Item helpers ---
+
+  public static Entity GetHeldWeaponEntity(Entity playerEntity)
+    => ItemService.GetHeldWeaponEntity(playerEntity);
+
+  // --- Slot resolution ---
+
+  public static bool TryResolvePlacementId(string input, out int placementId)
+    => AbilityService.TryResolvePlacementId(input, out placementId);
+
+  public static string GetValidPlacementIdMessage()
+    => AbilityService.GetValidPlacementIdMessage();
 }

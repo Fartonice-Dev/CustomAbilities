@@ -114,6 +114,48 @@ public static class AbilityService
       { 6, AbilityTypeEnum.Ultimate }
   };
 
+  public static readonly Dictionary<string, int> PlacementIdFriendlyNames = new Dictionary<string, int>(System.StringComparer.OrdinalIgnoreCase)
+  {
+      { "primary", 0 },
+      { "attack", 0 },
+      { "q", 1 },
+      { "secondary", 1 },
+      { "e", 2 },
+      { "power", 2 },
+      { "dash", 3 },
+      { "travel", 3 },
+      { "r", 4 },
+      { "spell1", 4 },
+      { "offensive", 4 },
+      { "c", 5 },
+      { "spell2", 5 },
+      { "defensive", 5 },
+      { "t", 6 },
+      { "ultimate", 6 },
+      { "ult", 6 }
+  };
+
+  public static bool TryResolvePlacementId(string input, out int placementId)
+  {
+    if (string.IsNullOrEmpty(input))
+    {
+      placementId = 0;
+      return false;
+    }
+
+    if (int.TryParse(input, out placementId))
+    {
+      return PlacementIdToAbilityType.ContainsKey(placementId);
+    }
+
+    return PlacementIdFriendlyNames.TryGetValue(input, out placementId);
+  }
+
+  public static string GetValidPlacementIdMessage()
+  {
+    return "Invalid slot. Valid options: <color=white>primary</color>/<color=white>0</color> (Attack), <color=white>q</color>/<color=white>1</color> (Q), <color=white>e</color>/<color=white>2</color> (E), <color=white>dash</color>/<color=white>3</color> (Dash), <color=white>r</color>/<color=white>4</color> (Spell 1), <color=white>c</color>/<color=white>5</color> (Spell 2), <color=white>ult</color>/<color=white>6</color> (Ultimate)";
+  }
+
   public static readonly PrefabGUID[] jewelableAbilityPrefabs = new PrefabGUID[]
   {
       PrefabGUIDs.AB_Blood_BloodFountain_AbilityGroup,
@@ -522,7 +564,7 @@ public static class AbilityService
 
     if (!PlacementIdToAbilityType.TryGetValue(placementId, out var slot))
     {
-      return new() { Success = false, Message = "Invalid slot (<color=white>0</color> for Attack, <color=white>1</color> for Q, <color=white>2</color> for E, <color=white>3</color> for Dash, <color=white>4</color> for Spell 1, <color=white>5</color> for Spell 2, <color=white>6</color> for Ultimate)" };
+      return new() { Success = false, Message = GetValidPlacementIdMessage() };
     }
 
     if (!TryGetStandardizedWeaponCategory(weaponCategory, out string resolvedCategory))
@@ -552,7 +594,7 @@ public static class AbilityService
   {
     if (!PlacementIdToAbilityType.TryGetValue(placementId, out var slot))
     {
-      return new() { Success = false, Message = "Invalid slot (<color=white>0</color> for Attack, <color=white>1</color> for Q, <color=white>2</color> for E, <color=white>3</color> for Dash, <color=white>4</color> for Spell 1, <color=white>5</color> for Spell 2, <color=white>6</color> for Ultimate)" };
+      return new() { Success = false, Message = GetValidPlacementIdMessage() };
     }
 
     if (!TryGetStandardizedWeaponCategory(weaponCategory, out string resolvedCategory))
@@ -603,6 +645,15 @@ public static class AbilityService
     }
   }
 
+  static List<string> GetSpellAssignTargetCategories(int placementId)
+  {
+    if (placementId <= 2)
+    {
+      return new List<string> { CATEGORY_UNARMED };
+    }
+    return new List<string>(weaponCategories);
+  }
+
   static string FormatCategoryMessage(List<string> categories)
   {
     if (categories.Count == weaponCategories.Count)
@@ -623,18 +674,42 @@ public static class AbilityService
 
     if (!PlacementIdToAbilityType.TryGetValue(placementId, out var slot))
     {
-      return new() { Success = false, Message = "Invalid slot (<color=white>0</color> for Attack, <color=white>1</color> for Q, <color=white>2</color> for E, <color=white>3</color> for Dash, <color=white>4</color> for Spell 1, <color=white>5</color> for Spell 2, <color=white>6</color> for Ultimate)" };
+      return new() { Success = false, Message = GetValidPlacementIdMessage() };
     }
 
-    if (!Plugin.SpellAssignAllowedSlots.Contains(placementId))
+    var entries = AbilityAPI.GetAvailableSpellEntries(playerEntity);
+    var spellEntry = entries.FirstOrDefault(e => e.PrefabGuid == prefabGuid);
+    if (spellEntry != null)
+    {
+      if (spellEntry.AllowedSlots is { Length: > 0 })
+      {
+        if (!spellEntry.AllowedSlots.Contains(placementId))
+        {
+          return new() { Success = false, Message = $"This spell can only be assigned to slots: {string.Join(", ", spellEntry.AllowedSlots)}." };
+        }
+      }
+      else if (spellEntry.RestrictedSlots is { Length: > 0 })
+      {
+        if (spellEntry.RestrictedSlots.Contains(placementId))
+        {
+          return new() { Success = false, Message = $"This spell cannot be assigned to slot {placementId}." };
+        }
+      }
+      else if (!Plugin.SpellAssignAllowedSlots.Contains(placementId))
+      {
+        var allowed = string.Join(", ", Plugin.SpellAssignAllowedSlots.OrderBy(x => x));
+        return new() { Success = false, Message = $"Slot {placementId} is not allowed for spell assignment. Allowed slots: {allowed}." };
+      }
+    }
+    else if (!Plugin.SpellAssignAllowedSlots.Contains(placementId))
     {
       var allowed = string.Join(", ", Plugin.SpellAssignAllowedSlots.OrderBy(x => x));
       return new() { Success = false, Message = $"Slot {placementId} is not allowed for spell assignment. Allowed slots: {allowed}." };
     }
 
-    var allowedCategories = Plugin.SpellAssignAllowedCategories;
+    var categories = GetSpellAssignTargetCategories(placementId);
     string warningMessage = null;
-    foreach (var category in allowedCategories)
+    foreach (var category in categories)
     {
       SetAbility(playerEntity, slot, abilityPrefabGuid, category, out string catWarning);
       if (catWarning != null && warningMessage == null)
@@ -645,7 +720,7 @@ public static class AbilityService
 
     string prefabName = PrefabGUIDsExtensions.GetPrefabGUIDName(abilityPrefabGuid);
     string playerName = playerEntity.GetUser().CharacterName.ToString();
-    string categoriesMsg = FormatCategoryMessage(allowedCategories);
+    string categoriesMsg = FormatCategoryMessage(categories);
 
     return new()
     {
@@ -660,7 +735,7 @@ public static class AbilityService
   {
     if (!PlacementIdToAbilityType.TryGetValue(placementId, out var slot))
     {
-      return new() { Success = false, Message = "Invalid slot (<color=white>0</color> for Attack, <color=white>1</color> for Q, <color=white>2</color> for E, <color=white>3</color> for Dash, <color=white>4</color> for Spell 1, <color=white>5</color> for Spell 2, <color=white>6</color> for Ultimate)" };
+      return new() { Success = false, Message = GetValidPlacementIdMessage() };
     }
 
     if (!Plugin.SpellAssignAllowedSlots.Contains(placementId))
@@ -670,13 +745,13 @@ public static class AbilityService
     }
 
     string playerName = playerEntity.GetUser().CharacterName.ToString();
-    var allowedCategories = Plugin.SpellAssignAllowedCategories;
-    foreach (var category in allowedCategories)
+    var categories = GetSpellAssignTargetCategories(placementId);
+    foreach (var category in categories)
     {
       ClearAbilitySlot(playerEntity, slot, category);
     }
 
-    string categoriesMsg = FormatCategoryMessage(allowedCategories);
+    string categoriesMsg = FormatCategoryMessage(categories);
     return new() { Success = true, Message = $"Cleared ability slot {slot} for {playerName} {categoriesMsg}." };
   }
 }

@@ -9,11 +9,17 @@ namespace CustomAbilities.Commands;
 internal static class ItemCommands
 {
   [Command("item set", "ias", description: "Set abilities on the currently held item", adminOnly: true)]
-  public static void SetItemAbilitiesCommand(ChatCommandContext ctx, int placementId, int prefabGUID)
+  public static void SetItemAbilitiesCommand(ChatCommandContext ctx, string placementId, int prefabGUID)
   {
-    if (!AbilityService.PlacementIdToAbilityType.TryGetValue(placementId, out var slot))
+    if (!AbilityService.TryResolvePlacementId(placementId, out int resolvedId))
     {
-      ctx.Reply($"Invalid slot (<color=white>0</color> for Attack, <color=white>1</color> for Q, <color=white>2</color> for E, <color=white>3</color> for Dash, <color=white>4</color> for Spell 1, <color=white>5</color> for Spell 2, <color=white>6</color> for Ultimate)");
+      ctx.Reply(AbilityService.GetValidPlacementIdMessage());
+      return;
+    }
+
+    if (!AbilityService.PlacementIdToAbilityType.TryGetValue(resolvedId, out var slot))
+    {
+      ctx.Reply(AbilityService.GetValidPlacementIdMessage());
       return;
     }
 
@@ -38,11 +44,17 @@ internal static class ItemCommands
   }
 
   [Command("item clear", "iac", description: "Clear abilities on the currently held item", adminOnly: true)]
-  public static void ClearItemAbilitiesCommand(ChatCommandContext ctx, int placementId)
+  public static void ClearItemAbilitiesCommand(ChatCommandContext ctx, string placementId)
   {
-    if (!AbilityService.PlacementIdToAbilityType.TryGetValue(placementId, out var slot))
+    if (!AbilityService.TryResolvePlacementId(placementId, out int resolvedId))
     {
-      ctx.Reply($"Invalid slot (<color=white>0</color> for Attack, <color=white>1</color> for Q, <color=white>2</color> for E, <color=white>3</color> for Dash, <color=white>4</color> for Spell 1, <color=white>5</color> for Spell 2, <color=white>6</color> for Ultimate)");
+      ctx.Reply(AbilityService.GetValidPlacementIdMessage());
+      return;
+    }
+
+    if (!AbilityService.PlacementIdToAbilityType.TryGetValue(resolvedId, out var slot))
+    {
+      ctx.Reply(AbilityService.GetValidPlacementIdMessage());
       return;
     }
 

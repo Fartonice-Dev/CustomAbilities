@@ -20,8 +20,6 @@ internal static class AbilityCommands
     PrefabGUID spellPrefabGuid = AbilityService.GetEquippedAbilityPrefabGuid(playerEntity, AbilityTypeEnum.SpellSlot1);
     string warningMessage;
     AbilityService.SetAbility(playerEntity, AbilityTypeEnum.Secondary, spellPrefabGuid, AbilityService.CATEGORY_UNARMED, out warningMessage);
-    if (Plugin.TreatFishingPoleAsUnarmed)
-      AbilityService.SetAbility(playerEntity, AbilityTypeEnum.Secondary, spellPrefabGuid, AbilityService.CATEGORY_FISHING_POLE, out warningMessage);
     string prefabName = PrefabGUIDsExtensions.GetPrefabGUIDName(spellPrefabGuid);
     string replyMessage = warningMessage != null ? $"{warningMessage} Set Q to {prefabName}. Swap weapons to update your UI." : $"Set Q to {prefabName}. Swap weapons to update your UI.";
     ctx.Reply(replyMessage);
@@ -35,8 +33,6 @@ internal static class AbilityCommands
     PrefabGUID spellPrefabGuid = AbilityService.GetEquippedAbilityPrefabGuid(playerEntity, AbilityTypeEnum.SpellSlot2);
     string warningMessage;
     AbilityService.SetAbility(playerEntity, AbilityTypeEnum.Power, spellPrefabGuid, AbilityService.CATEGORY_UNARMED, out warningMessage);
-    if (Plugin.TreatFishingPoleAsUnarmed)
-      AbilityService.SetAbility(playerEntity, AbilityTypeEnum.Power, spellPrefabGuid, AbilityService.CATEGORY_FISHING_POLE, out warningMessage);
     string prefabName = PrefabGUIDsExtensions.GetPrefabGUIDName(spellPrefabGuid);
     string replyMessage = warningMessage != null ? $"{warningMessage} Set E to {prefabName}. Swap weapons to update your UI." : $"Set E to {prefabName}. Swap weapons to update your UI.";
     ctx.Reply(replyMessage);
@@ -48,8 +44,6 @@ internal static class AbilityCommands
     Entity playerEntity = ctx.Event.SenderCharacterEntity;
 
     AbilityService.ClearAbilitySlot(playerEntity, AbilityTypeEnum.Secondary, AbilityService.CATEGORY_UNARMED);
-    if (Plugin.TreatFishingPoleAsUnarmed)
-      AbilityService.ClearAbilitySlot(playerEntity, AbilityTypeEnum.Secondary, AbilityService.CATEGORY_FISHING_POLE);
     ctx.Reply($"Cleared Q ability slot. Swap weapons to update your UI.");
   }
 
@@ -59,14 +53,18 @@ internal static class AbilityCommands
     Entity playerEntity = ctx.Event.SenderCharacterEntity;
 
     AbilityService.ClearAbilitySlot(playerEntity, AbilityTypeEnum.Power, AbilityService.CATEGORY_UNARMED);
-    if (Plugin.TreatFishingPoleAsUnarmed)
-      AbilityService.ClearAbilitySlot(playerEntity, AbilityTypeEnum.Power, AbilityService.CATEGORY_FISHING_POLE);
     ctx.Reply($"Cleared E ability slot. Swap weapons to update your UI.");
   }
 
   [Command("set", "as", description: "Set an ability to a slot", adminOnly: true)]
-  public static void SetAbilityCommand(ChatCommandContext ctx, int placementId, int prefabGuid, string playerName = null, string weaponCategory = null)
+  public static void SetAbilityCommand(ChatCommandContext ctx, string placementId, int prefabGuid, string playerName = null, string weaponCategory = null)
   {
+    if (!AbilityService.TryResolvePlacementId(placementId, out int resolvedId))
+    {
+      ctx.Reply(AbilityService.GetValidPlacementIdMessage());
+      return;
+    }
+
     if (string.IsNullOrEmpty(playerName))
       playerName = ctx.Event.SenderCharacterEntity.GetUser().CharacterName.ToString();
 
@@ -75,13 +73,19 @@ internal static class AbilityCommands
     else
       AbilityService.TryGetStandardizedWeaponCategory(weaponCategory, out weaponCategory);
 
-    CommandResult result = AbilityService.SetAbilityCommand(placementId, prefabGuid, playerName, weaponCategory);
+    CommandResult result = AbilityService.SetAbilityCommand(resolvedId, prefabGuid, playerName, weaponCategory);
     ctx.Reply(result.Message);
   }
 
   [Command("clear", "ac", description: "Clear an ability slot", adminOnly: true)]
-  public static void ClearAbilitySlotCommand(ChatCommandContext ctx, int placementId, string playerName = null, string weaponCategory = null)
+  public static void ClearAbilitySlotCommand(ChatCommandContext ctx, string placementId, string playerName = null, string weaponCategory = null)
   {
+    if (!AbilityService.TryResolvePlacementId(placementId, out int resolvedId))
+    {
+      ctx.Reply(AbilityService.GetValidPlacementIdMessage());
+      return;
+    }
+
     if (string.IsNullOrEmpty(playerName))
       playerName = ctx.Event.SenderCharacterEntity.GetUser().CharacterName.ToString();
 
@@ -90,7 +94,7 @@ internal static class AbilityCommands
     else
       AbilityService.TryGetStandardizedWeaponCategory(weaponCategory, out weaponCategory);
 
-    CommandResult result = AbilityService.ClearAbilitySlotCommand(placementId, playerName, weaponCategory);
+    CommandResult result = AbilityService.ClearAbilitySlotCommand(resolvedId, playerName, weaponCategory);
     ctx.Reply(result.Message);
   }
 
@@ -120,60 +124,55 @@ internal static class AbilityCommands
     ctx.Reply($"Casting ability {prefabName}.");
   }
 
-  [Command("spell list", "spl", description: "List available spells (optionally for another player as admin)", adminOnly: false)]
-  public static void SpellListCommand(ChatCommandContext ctx, string playerName = null)
+  [Command("spell list", "spl", description: "List available spells", adminOnly: false)]
+  public static void SpellListCommand(ChatCommandContext ctx, int page = 1)
   {
-    Entity playerEntity;
-    string displayName;
-
-    if (string.IsNullOrEmpty(playerName))
-    {
-      playerEntity = ctx.Event.SenderCharacterEntity;
-      displayName = "You";
-    }
-    else
-    {
-      if (!ctx.Event.User.IsAdmin)
-      {
-        ctx.Reply("Only admins can view another player's spell pool.");
-        return;
-      }
-
-      if (!EntityService.TryFindPlayer(playerName, out Entity targetEntity, out _))
-      {
-        ctx.Reply($"Could not find player '{playerName}'.");
-        return;
-      }
-
-      playerEntity = targetEntity;
-      displayName = playerName;
-    }
+    Entity playerEntity = ctx.Event.SenderCharacterEntity;
 
     var entries = AbilityAPI.GetAvailableSpellEntries(playerEntity);
 
     if (entries.Count == 0)
     {
-      ctx.Reply(string.IsNullOrEmpty(playerName) ? "You have no spells available." : $"{playerName} has no spells available.");
+      ctx.Reply("You have no spells available.");
       return;
     }
 
     var nameLookup = PrefabGUIDsExtensions.GetAllPrefabGuidsAsDictionary();
     var guidToName = nameLookup.ToDictionary(kvp => kvp.Value.GuidHash, kvp => kvp.Key);
 
-    var sb = new StringBuilder(string.IsNullOrEmpty(playerName) ? "Available spells:\n" : $"Spell pool for {playerName}:\n");
-    foreach (var entry in entries)
+    const int pageSize = 10;
+    int totalPages = (entries.Count + pageSize - 1) / pageSize;
+    page = Math.Clamp(page, 1, totalPages);
+
+    var pageEntries = entries.Skip((page - 1) * pageSize).Take(pageSize).ToList();
+
+    string pageLabel = totalPages > 1 ? $" (Page {page}/{totalPages})" : "";
+    string header = "Available spells";
+    var sb = new StringBuilder($"{header}:{pageLabel}\n");
+    foreach (var entry in pageEntries)
     {
       guidToName.TryGetValue(entry.PrefabGuid, out string name);
       string display = entry.Alias ?? name ?? entry.PrefabGuid.ToString();
       sb.AppendLine($"  <color=yellow>{display}</color>");
     }
 
+    if (totalPages > 1 && page < totalPages)
+      sb.Append($"Use <color=green>.abilities spell list {page + 1}</color> for more.");
+    else
+      sb.Append($"Use <color=green>.abilities spell assign</color> to assign a spell to a slot.");
+
     ctx.Reply(sb.ToString());
   }
 
   [Command("spell assign", "spa", description: "Assign a spell from your pool to a slot", adminOnly: false)]
-  public static void SpellAssignCommand(ChatCommandContext ctx, int placementId, string spellIdentifier)
+  public static void SpellAssignCommand(ChatCommandContext ctx, string placementId, string spellIdentifier)
   {
+    if (!AbilityService.TryResolvePlacementId(placementId, out int resolvedId))
+    {
+      ctx.Reply(AbilityService.GetValidPlacementIdMessage());
+      return;
+    }
+
     Entity playerEntity = ctx.Event.SenderCharacterEntity;
 
     int? resolved = AbilityAPI.ResolveSpellIdentifier(playerEntity, spellIdentifier);
@@ -183,16 +182,21 @@ internal static class AbilityCommands
       return;
     }
 
-    CommandResult result = AbilityService.SpellAssignCommand(placementId, resolved.Value, playerEntity);
+    CommandResult result = AbilityService.SpellAssignCommand(resolvedId, resolved.Value, playerEntity);
     ctx.Reply(result.Message);
   }
 
   [Command("spell unassign", "spu", description: "Clear a spell from a slot", adminOnly: false)]
-  public static void SpellUnassignCommand(ChatCommandContext ctx, int placementId)
+  public static void SpellUnassignCommand(ChatCommandContext ctx, string placementId)
   {
+    if (!AbilityService.TryResolvePlacementId(placementId, out int resolvedId))
+    {
+      ctx.Reply(AbilityService.GetValidPlacementIdMessage());
+      return;
+    }
+
     Entity playerEntity = ctx.Event.SenderCharacterEntity;
-    CommandResult result = AbilityService.SpellUnassignCommand(placementId, playerEntity);
+    CommandResult result = AbilityService.SpellUnassignCommand(resolvedId, playerEntity);
     ctx.Reply(result.Message);
   }
-
 }
