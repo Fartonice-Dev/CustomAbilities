@@ -1,6 +1,6 @@
 ![](banner.png)
 
-[![AGPL-3.0 License](https://img.shields.io/static/v1?label=Licence&message=AGPL-3.0&color=green)](https://opensource.org/licenses/AGPL-3.0) [![GitHub Release](https://img.shields.io/static/v1?label=Version&message=1.0.2&color=blue)]() [![Patreon](https://img.shields.io/badge/Patreon-FFFFFF)](https://patreon.com/FrykesFiddlings)
+[![AGPL-3.0 License](https://img.shields.io/static/v1?label=Licence&message=AGPL-3.0&color=green)](https://opensource.org/licenses/AGPL-3.0) [![GitHub Release](https://img.shields.io/static/v1?label=Version&message=1.1.0&color=blue)]() [![Patreon](https://img.shields.io/badge/Patreon-FFFFFF)](https://patreon.com/FrykesFiddlings)
 
 This is the repository for CustomAbilities, coded by Fryke (fryke) on Discord.
 
@@ -11,7 +11,9 @@ CustomAbilities is a V Rising dedicated server mod that allows server admins to 
 - **Player Ability Assignment** - Set any ability on any slot (Attack, Q, E, Dash, Spell 1, Spell 2, Ultimate) for any weapon category.
 - **Item Ability Assignment** - Apply abilities directly to specific weapons/items. Item abilities override category-level abilities.
 - **Quick Set Commands** - Players can set their currently equipped R/C spell to Q/E with a single command.
-- **Spell Pool System** - External mods register spell providers to define which spells a player has access to. Player spell assignment is gated by the pool; admin assignment bypasses it.
+- **Spell Pool System** - External mods register spell providers to define which spells a player has access to. Player spell assignment is gated by the pool; admin assignment bypasses it. Spells support user-friendly aliases and per-spell allowed/restricted slots, with fuzzy name matching on assign.
+- **Ability Presets** - Players can save, load, list, and delete named presets capturing all weapon categories plus vanilla R/C/T/Dash baseline. Loading restores both custom slots and baseline spells.
+- **Banned Combination Notifications** - Server-defined ability combos trigger a one-time system message when a player has the full combo equipped. Notify only, never blocks.
 - **Form Ability Overrides** - API for other mods to supply custom ability arrays for shapeshift forms.
 - **Special Case Handlers** - API for other mods to modify ability slots at runtime based on tags, buffs, or state.
 - **Jewelable Ability Blocking** - Prevents jewelable abilities (spell school abilities) from being assigned to items, protecting against a known engine bug that can delete jewels and corrupt inventory data.
@@ -30,11 +32,18 @@ All commands use the `.abilities` prefix (shorthand: `.ab`).
 | `.abilities set secondary` | `.ab set e` | Set your currently selected C spell to E | No |
 | `.abilities clear primary` | `.ab clear q` | Clear your Q ability slot | No |
 | `.abilities clear secondary` | `.ab clear e` | Clear your E ability slot | No |
-| `.abilities spell list [player]` | `.ab spl` | List available spells from your pool (optionally view another player's pool as admin) | No* |
-| `.abilities spell assign <slot> <guid>` | `.ab spa` | Assign a spell from your pool to a slot | No |
+| `.abilities spell list [page]` | `.ab spl` | List available spells from your pool (paged, 10 per page) | No |
+| `.abilities spell assign <slot> <spell>` | `.ab spa` | Assign a spell from your pool to a slot by GUID, name, alias, or fuzzy match | No |
 | `.abilities spell unassign <slot>` | `.ab spu` | Clear a spell from a slot | No |
 
-\* Viewing another player's spell pool requires admin.
+### Preset Commands
+
+| Command | Shorthand | Description | Admin Only |
+|---|---|---|---|
+| `.abilities preset save <name>` | `.ab ps` | Save current abilities and baseline spells as a named preset | No |
+| `.abilities preset load <name>` | `.ab pl` | Load a saved preset (restores custom slots and baseline R/C/T/Dash) | No |
+| `.abilities preset list [page]` | `.ab plist` | List saved presets (paged, 10 per page) | No |
+| `.abilities preset delete <name>` | `.ab pd` | Delete a saved preset | No |
 
 ### Admin Commands
 
@@ -50,7 +59,13 @@ All commands use the `.abilities` prefix (shorthand: `.ab`).
 
 Slot IDs: `0` = Attack, `1` = Q, `2` = E, `3` = Dash, `4` = Spell 1, `5` = Spell 2, `6` = Ultimate
 
+Slots also accept friendly names: `primary`/`attack`, `q`/`secondary`, `e`/`power`, `dash`/`travel`, `r`/`spell1`/`offensive`, `c`/`spell2`/`defensive`, `t`/`ultimate`/`ult`. Examples: `.ab as q 123456`, `.ab spa r Shadowbolt`.
+
 Weapon categories: `All`, `Unarmed`, `Axe`, `Claws`, `Crossbow`, `Daggers`, `FishingPole`, `GreatSword`, `Longbow`, `Mace`, `Pistols`, `Reaper`, `Slashers`, `Spear`, `Sword`, `TwinBlades`, `Whip`. Passing `All` as the weapon category applies the change across all categories.
+
+Notes:
+- `FishingPole` is a standalone category. Quick set/clear (`set primary`, `set secondary`, etc.) targets `Unarmed` only.
+- Self-serve `.abilities spell assign` on slots `0-2` (Attack/Q/E) applies to `Unarmed`. Slots `3-6` apply across all weapon categories.
 
 ## Configuration
 
@@ -60,6 +75,9 @@ Config is stored in `BepInEx/config/io.vrising.CustomAbilities.cfg`.
 |---|---|---|
 | `BlockJewelableAbilitiesOnItems` | `true` | Prevent jewelable abilities (spell school abilities) from being set on items/weapons |
 | `DevMode` | `false` | Enable development mode with additional logging/debugging features |
+| `BlockPresetsInCombat` | `true` | Block `.abilities preset save` and `preset load` while the player has the combat (PvE) or PvP combat buff |
+| `SpellAssign.AllowedSlots` | `0,1,2,3,4,5,6` | Comma-separated slot IDs players can self-assign via `.abilities spell assign`. Per-spell Allowed/Restricted slots from providers override this |
+| `BannedAbilityCombinations` | (empty) | Semicolon-separated banned combos of PrefabGUID names or GuidHashes. Example: `AB_Storm_BallLightning_AbilityGroup,AB_Chaos_Barrier_AbilityGroup;AB_Illusion_WraithSpear_AbilityGroup,AB_Frost_FrostBat_AbilityGroup`. Players get a one-time system message per activation, nothing is blocked |
 
 ## Data Storage
 
@@ -70,6 +88,8 @@ Config is stored in `BepInEx/config/io.vrising.CustomAbilities.cfg`.
 | Item data | `BepInEx/config/CustomAbilities/customabilities_item_data.json` |
 
 Data persists through server restarts and is saved automatically every 30 seconds.
+
+Presets are stored inside the player data file per player, alongside ability slot definitions.
 
 ## Installation
 
@@ -120,6 +140,8 @@ CustomAbilities.AbilityAPI.RefreshEquipBuff(playerEntity);
 
 Contribute spells to a player's available spell pool. The spell pool gates which spells players can self-assign via `.abilities spell assign`. Multiple providers are aggregated and deduplicated.
 
+Legacy provider (GUID list):
+
 ```csharp
 CustomAbilities.AbilityAPI.RegisterSpellPoolProvider(playerEntity =>
 {
@@ -127,15 +149,59 @@ CustomAbilities.AbilityAPI.RegisterSpellPoolProvider(playerEntity =>
 });
 ```
 
+Rich provider (alias plus per-spell slot gating):
+
+```csharp
+CustomAbilities.AbilityAPI.RegisterSpellPoolProvider(playerEntity =>
+{
+    return new List<CustomAbilities.AbilityAPI.SpellPoolEntry>
+    {
+        new() { PrefabGuid = mySpellGuid1, Alias = "Shadowbolt", AllowedSlots = new[] { 1, 2 } },
+        new() { PrefabGuid = mySpellGuid2, RestrictedSlots = new[] { 6 } }
+    };
+});
+```
+
 Querying the pool:
 
 ```csharp
+// Get all available spell entries for a player
+List<CustomAbilities.AbilityAPI.SpellPoolEntry> entries = CustomAbilities.AbilityAPI.GetAvailableSpellEntries(playerEntity);
+
 // Get all available spells for a player
 List<int> spells = CustomAbilities.AbilityAPI.GetAvailableSpells(playerEntity);
 
 // Check if a specific spell is available
 bool hasSpell = CustomAbilities.AbilityAPI.HasAvailableSpell(playerEntity, spellPrefabGuid);
+
+// Resolve a GUID, name, alias, or fuzzy match to a GUID
+int? guid = CustomAbilities.AbilityAPI.ResolveSpellIdentifier(playerEntity, "Shadowbolt");
 ```
+
+### Presets and Item Queries
+
+```csharp
+// Presets
+CustomAbilities.AbilityAPI.SavePreset(playerEntity, "pvp");
+CustomAbilities.AbilityAPI.LoadPreset(playerEntity, "pvp");
+CustomAbilities.AbilityAPI.DeletePreset(playerEntity, "pvp");
+var presets = CustomAbilities.AbilityAPI.GetPresets(playerEntity);
+
+// Item abilities
+int guid = CustomAbilities.AbilityAPI.GetItemAbility(itemEntity, AbilityTypeEnum.Secondary);
+int[] all = CustomAbilities.AbilityAPI.GetAllItemAbilities(itemEntity);
+```
+
+## Changelog
+
+### 1.1.0
+- Added ability presets: `.abilities preset save/load/list/delete` with vanilla baseline restore and optional combat block.
+- Added banned combination notifications via `BannedAbilityCombinations` config.
+- Added `SpellAssign.AllowedSlots` config plus per-spell `AllowedSlots`/`RestrictedSlots` and alias support in the spell pool API.
+- Spell assign accepts GUID, exact name, alias, or fuzzy match. Spell and preset lists are paged.
+- Commands accept friendly slot names (`q`, `e`, `dash`, `r`, `c`, `t`, etc.) in addition to slot IDs.
+- Separated `FishingPole` from `Unarmed`. Quick set/clear targets `Unarmed` only.
+- Performance: cached PrefabGUID name lookups, cached reusable entity queries with proper disposal, edge-driven stale weapon cleanup, deduped ability buffer writes, and reduced per-frame allocations.
 
 ## Compatibility with Bloodcraft
 
