@@ -44,14 +44,14 @@ public static class PlayerDataService
       }
     }
 
-    string characterName = actualCharacterEntity.GetUser().CharacterName.ToString();
-    if (string.IsNullOrEmpty(characterName)) characterName = "Unknown Player";
-
     int guidHash = GetGuidHash(actualCharacterEntity);
 
-    // Fast path: O(1) cache lookup
+    // Fast path: O(1) cache lookup before resolving the character name, which allocates a string.
     if (guidHash != 0 && _playerDataCache.TryGetValue(guidHash, out var cached))
       return cached;
+
+    string characterName = actualCharacterEntity.GetUser().CharacterName.ToString();
+    if (string.IsNullOrEmpty(characterName)) characterName = "Unknown Player";
 
     // Slow path: find or create player data
     return GetOrCreatePlayerData(guidHash, characterName, actualCharacterEntity);

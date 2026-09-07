@@ -37,6 +37,10 @@ public static class AbilityAPI
     return abilitySlotPrefabGUIDs;
   }
 
+  // True when at least one special-case handler is registered. Used by the hot per-frame path to
+  // skip defensive array clones when nothing can mutate the ability slot data.
+  internal static bool HasSpecialCaseHandlers => _specialCaseHandlers.Count > 0;
+
   // Form ability override handlers registered by other mods.
   // Each handler receives (playerEntity, formBuffPrefabGUID) and returns an int[] to use, or null to skip.
   // First handler to return a non-null array wins.
@@ -174,15 +178,21 @@ public static class AbilityAPI
   /// </summary>
   public static List<SpellPoolEntry> GetAvailableSpellEntries(Entity playerEntity)
   {
-    var map = new Dictionary<int, SpellPoolEntry>();
+    // Collect every raw entry keyed by PrefabGuid. Legacy providers contribute a bare entry;
+    // rich providers overlay legacy entries for the same GUID, preserving the original precedence.
+    var grouped = new Dictionary<int, List<SpellPoolEntry>>();
 
     foreach (var provider in _legacySpellPoolProviders)
     {
       var result = provider(playerEntity);
       if (result != null)
         foreach (var guid in result)
-          if (guid != 0 && !map.ContainsKey(guid))
-            map[guid] = new SpellPoolEntry { PrefabGuid = guid };
+          if (guid != 0)
+          {
+            if (!grouped.TryGetValue(guid, out var list))
+              grouped[guid] = list = new List<SpellPoolEntry>();
+            list.Add(new SpellPoolEntry { PrefabGuid = guid });
+          }
     }
 
     foreach (var provider in _spellPoolEntryProviders)
@@ -191,10 +201,48 @@ public static class AbilityAPI
       if (result != null)
         foreach (var entry in result)
           if (entry.PrefabGuid != 0)
-            map[entry.PrefabGuid] = entry;
+          {
+            if (!grouped.TryGetValue(entry.PrefabGuid, out var list))
+              grouped[entry.PrefabGuid] = list = new List<SpellPoolEntry>();
+            list.Add(entry);
+          }
     }
 
-    return map.Values.ToList();
+    // Fold any duplicates for the same GUID into one entry. AllowedSlots is the union of every
+    // entry (a slot is assignable if any provider allows it); RestrictedSlots is the intersection
+    // (a slot is excluded only if every provider excludes it). The last entry supplies the alias.
+    foreach (var guid in grouped.Keys)
+    {
+      var entries = grouped[guid];
+      if (entries.Count <= 1) continue;
+
+      var last = entries[entries.Count - 1];
+      var merged = new SpellPoolEntry
+      {
+        PrefabGuid = last.PrefabGuid,
+        Alias = last.Alias
+      };
+      var allowed = entries
+        .Where(e => e.AllowedSlots is { Length: > 0 })
+        .SelectMany(e => e.AllowedSlots)
+        .Distinct()
+        .OrderBy(s => s)
+        .ToArray();
+      var restricted = entries
+        .Where(e => e.RestrictedSlots is { Length: > 0 })
+        .Select(e => e.RestrictedSlots)
+        .DefaultIfEmpty(Array.Empty<int>())
+        .Aggregate((a, b) => a.Intersect(b).ToArray())
+        .OrderBy(s => s)
+        .ToArray();
+
+      merged.AllowedSlots = allowed.Length > 0 ? allowed : null;
+      merged.RestrictedSlots = restricted.Length > 0 ? restricted : null;
+      grouped[guid][0] = merged;
+    }
+
+    // Emit exactly one entry per GUID (the surviving merged entry).
+    return grouped.Values.Select(list => list[0]).ToList();
   }
 
   /// <summary>

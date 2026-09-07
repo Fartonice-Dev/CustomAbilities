@@ -423,6 +423,8 @@ public static class AbilityService
     // first we want to get the abilities for the associated player
     if (abilitySlotPrefabGUIDs == null) return;
 
+    BannedComboNotifierService.Check(playerEntity, abilitySlotPrefabGUIDs);
+
     var buffer = EntityManager.GetBuffer<ReplaceAbilityOnSlotBuff>(buffEntity);
 
     for (int i = 0; i < buffer.Length; i++)
@@ -477,29 +479,45 @@ public static class AbilityService
       };
     }
 
+    for (int i = 0; i < buffer.Length; i++)
+    {
+      ReplaceAbilityOnSlotBuff existing = buffer[i];
+      if (existing.Slot == buff.Slot && existing.NewGroupId == buff.NewGroupId && existing.Priority == buff.Priority)
+      {
+        return;
+      }
+    }
+
     buffer.Add(buff);
   }
 
   public static PrefabGUID GetEquippedAbilityPrefabGuid(Entity playerEntity, AbilityTypeEnum targetSlot)
   {
     // we get the actually equipped ability prefab GUID from the player game data, not our data
-    var buffEntities = EntityService.GetEntitiesByComponentTypes<Buff, PrefabGUID>();
-    foreach (var buffEntity in buffEntities)
+    var buffEntities = EntityService.GetBuffEntitiesWithOwner();
+    try
     {
-      if (buffEntity.Read<EntityOwner>().Owner == playerEntity)
+      foreach (var buffEntity in buffEntities)
       {
-        PrefabGUID buff = EntityManager.GetComponentData<PrefabGUID>(buffEntity);
-        if (buff == PrefabGUIDs.Buff_VBlood_Ability_Replace)
+        if (buffEntity.Read<EntityOwner>().Owner == playerEntity)
         {
-          if (EntityManager.TryGetComponentData<VBloodAbilityReplaceBuff>(buffEntity, out var vBloodAbilityReplaceBuff))
+          PrefabGUID buff = EntityManager.GetComponentData<PrefabGUID>(buffEntity);
+          if (buff == PrefabGUIDs.Buff_VBlood_Ability_Replace)
           {
-            if (vBloodAbilityReplaceBuff.AbilityType == targetSlot)
+            if (EntityManager.TryGetComponentData<VBloodAbilityReplaceBuff>(buffEntity, out var vBloodAbilityReplaceBuff))
             {
-              return vBloodAbilityReplaceBuff.AbilityGUID;
+              if (vBloodAbilityReplaceBuff.AbilityType == targetSlot)
+              {
+                return vBloodAbilityReplaceBuff.AbilityGUID;
+              }
             }
           }
         }
       }
+    }
+    finally
+    {
+      buffEntities.Dispose();
     }
 
     return PrefabGUID.Empty;

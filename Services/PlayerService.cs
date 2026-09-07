@@ -13,29 +13,45 @@ internal class PlayerService
   public static PrefabGUID GetEquipBuffPrefabGUID(Entity playerEntity)
   {
     // we get all buffs on the character and loop through them
-    var buffEntities = EntityService.GetEntitiesByComponentTypes<Buff, PrefabGUID>();
+    var buffEntities = EntityService.GetBuffEntitiesWithOwner();
 
-    foreach (var buffEntity in buffEntities)
+    try
     {
-      PrefabGUID equippedWeaponPrefabGUID = default;
-      if (buffEntity.Read<EntityOwner>().Owner == playerEntity)
+      foreach (var buffEntity in buffEntities)
       {
-        // we need to get the name of the buff, so we need its prefab GUID
-        PrefabGUID buff = Core.EntityManager.GetComponentData<PrefabGUID>(buffEntity);
-        string prefabName = PrefabGUIDsExtensions.GetPrefabGUIDName(buff);
-
-        foreach (var category in AbilityService.weaponCategories)
+        PrefabGUID equippedWeaponPrefabGUID = default;
+        if (buffEntity.Read<EntityOwner>().Owner == playerEntity)
         {
-          if (prefabName.Contains(category, Il2CppSystem.StringComparison.OrdinalIgnoreCase))
+          // we need to get the name of the buff, so we need its prefab GUID
+          PrefabGUID buff = Core.EntityManager.GetComponentData<PrefabGUID>(buffEntity);
+          string prefabName = PrefabGUIDsExtensions.GetPrefabGUIDName(buff);
+
+          // Only the actual weapon equip buff is eligible. Other player buffs can
+          // contain a weapon category word (e.g. the whip hide/show animation
+          // buffs) and must not be mistaken for the equipped weapon.
+          if (string.IsNullOrEmpty(prefabName) ||
+              !prefabName.StartsWith("EquipBuff_Weapon", System.StringComparison.OrdinalIgnoreCase))
           {
-            equippedWeaponPrefabGUID = buff;
-            break;
+            continue;
+          }
+
+          foreach (var category in AbilityService.weaponCategories)
+          {
+            if (prefabName.Contains(category, Il2CppSystem.StringComparison.OrdinalIgnoreCase))
+            {
+              equippedWeaponPrefabGUID = buff;
+              break;
+            }
           }
         }
-      }
 
-      if (!equippedWeaponPrefabGUID.IsEmpty())
-        return equippedWeaponPrefabGUID;
+        if (!equippedWeaponPrefabGUID.IsEmpty())
+          return equippedWeaponPrefabGUID;
+      }
+    }
+    finally
+    {
+      buffEntities.Dispose();
     }
 
     return default;
@@ -47,6 +63,9 @@ internal class PlayerService
     if (!equipBuffPrefabGUID.IsEmpty())
     {
       string prefabName = PrefabGUIDsExtensions.GetPrefabGUIDName(equipBuffPrefabGUID);
+      if (string.IsNullOrEmpty(prefabName))
+        return "Unknown";
+
       foreach (var category in AbilityService.weaponCategories)
       {
         if (prefabName.Contains(category, Il2CppSystem.StringComparison.OrdinalIgnoreCase))

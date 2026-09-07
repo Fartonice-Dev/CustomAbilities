@@ -38,6 +38,10 @@ internal class Plugin : BasePlugin
 
   internal static HashSet<int> SpellAssignAllowedSlots { get; private set; } = new() { 0, 1, 2, 3, 4, 5, 6 };
 
+  static ConfigEntry<string> _bannedCombinations;
+
+  internal static List<HashSet<int>> BannedAbilityCombinations { get; private set; } = new();
+
   public override void Load()
   {
     Instance = this;
@@ -68,6 +72,10 @@ internal class Plugin : BasePlugin
     _spellAssignAllowedSlots = Config.Bind("SpellAssign", "AllowedSlots", "0,1,2,3,4,5,6", "Comma-separated list of slot IDs that players can assign spells to via .abilities spell assign. Valid IDs: 0=Attack, 1=Q, 2=E, 3=Dash, 4=Spell1, 5=Spell2, 6=Ultimate");
 
     SpellAssignAllowedSlots = ParseSlotList(_spellAssignAllowedSlots.Value);
+
+    _bannedCombinations = Config.Bind("General", "BannedAbilityCombinations", "", "Semicolon-separated banned ability combinations. Each combination is a comma-separated list of ability names or numeric GuidHashes. Example: AB_Storm_BallLightning_AbilityGroup,AB_Chaos_Barrier_AbilityGroup;AB_Illusion_WraithSpear_AbilityGroup,AB_Frost_FrostBat_AbilityGroup. Players using a banned combination are notified without any blocking.");
+
+    BannedAbilityCombinations = ParseBannedCombinations(_bannedCombinations.Value);
   }
 
   public override bool Unload()
@@ -108,6 +116,58 @@ internal class Plugin : BasePlugin
     }
 
     return result;
+  }
+
+  static List<HashSet<int>> ParseBannedCombinations(string raw)
+  {
+    var combos = new List<HashSet<int>>();
+
+    if (string.IsNullOrWhiteSpace(raw))
+    {
+      return combos;
+    }
+
+    foreach (var comboPart in raw.Split(';'))
+    {
+      if (string.IsNullOrWhiteSpace(comboPart))
+      {
+        continue;
+      }
+
+      var combo = new HashSet<int>();
+      foreach (var memberPart in comboPart.Split(','))
+      {
+        var trimmed = memberPart.Trim();
+        if (string.IsNullOrEmpty(trimmed))
+        {
+          continue;
+        }
+
+        if (int.TryParse(trimmed, out int guidHash))
+        {
+          combo.Add(guidHash);
+          continue;
+        }
+
+        if (CustomAbilities.Resources.PrefabGUIDsExtensions.TryGetPrefabGUIDByName(trimmed, out var prefabGUID))
+        {
+          combo.Add(prefabGUID.GuidHash);
+          continue;
+        }
+
+        LogInstance.LogWarning($"BannedAbilityCombinations: ignoring invalid ability '{trimmed}'. Must be a PrefabGUID name or a numeric GuidHash.");
+      }
+
+      if (combo.Count == 0)
+      {
+        LogInstance.LogWarning($"BannedAbilityCombinations: combo '{comboPart}' contains no valid abilities, skipping.");
+        continue;
+      }
+
+      combos.Add(combo);
+    }
+
+    return combos;
   }
 
 
