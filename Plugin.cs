@@ -28,9 +28,11 @@ internal class Plugin : BasePlugin
 
   static ConfigEntry<bool> _blockJewelableAbilitiesOnItems;
   static ConfigEntry<bool> _devMode;
+  static ConfigEntry<bool> _blockPresetsInCombat;
 
   public static bool BlockJewelableAbilitiesOnItems => _blockJewelableAbilitiesOnItems.Value;
   public static bool DevMode => _devMode.Value;
+  public static bool BlockPresetsInCombat => _blockPresetsInCombat.Value;
 
   static ConfigEntry<string> _spellAssignAllowedSlots;
 
@@ -60,6 +62,8 @@ internal class Plugin : BasePlugin
   {
     _blockJewelableAbilitiesOnItems = Config.Bind("General", "BlockJewelableAbilitiesOnItems", true, "Prevent jewelable abilities (spell school abilities) from being set on items/weapons.");
     _devMode = Config.Bind("General", "DevMode", false, "Enable development mode with additional logging/debugging features");
+
+    _blockPresetsInCombat = Config.Bind("General", "BlockPresetsInCombat", true, "Block using the .abilities preset save and load commands while the player has the combat (PvE) or PvP combat buff.");
 
     _spellAssignAllowedSlots = Config.Bind("SpellAssign", "AllowedSlots", "0,1,2,3,4,5,6", "Comma-separated list of slot IDs that players can assign spells to via .abilities spell assign. Valid IDs: 0=Attack, 1=Q, 2=E, 3=Dash, 4=Spell1, 5=Spell2, 6=Ultimate");
 

@@ -2,6 +2,8 @@ using System.Linq;
 using Unity.Entities;
 using Stunlock.Core;
 using ProjectM;
+using CustomAbilities.Commands;
+using CustomAbilities.Models;
 using CustomAbilities.Resources;
 using CustomAbilities.Services;
 
@@ -98,6 +100,20 @@ public static class AbilityAPI
 
   public static int[] GetAllItemAbilities(Entity itemEntity)
     => AbilityService.GetAllItemAbilities(itemEntity);
+
+  // --- Presets ---
+
+  public static CommandResult SavePreset(Entity playerEntity, string name)
+    => PresetService.SavePreset(playerEntity, name);
+
+  public static CommandResult LoadPreset(Entity playerEntity, string name)
+    => PresetService.LoadPreset(playerEntity, name);
+
+  public static CommandResult DeletePreset(Entity playerEntity, string name)
+    => PresetService.DeletePreset(playerEntity, name);
+
+  public static List<AbilityPreset> GetPresets(Entity playerEntity)
+    => PresetService.GetPresets(playerEntity);
 
   // --- Buff-level application ---
 

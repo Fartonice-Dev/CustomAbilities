@@ -7,4 +7,5 @@ public class PlayerData
   public int GuidHash { get; set; }
   public int PrefabGuidHash { get; set; } = 0;
   public Dictionary<int, int[]> AbilitySlotDefinitions { get; set; } = new Dictionary<int, int[]>();
+  public List<AbilityPreset> Presets { get; set; } = new List<AbilityPreset>();
 }

@@ -738,12 +738,6 @@ public static class AbilityService
       return new() { Success = false, Message = GetValidPlacementIdMessage() };
     }
 
-    if (!Plugin.SpellAssignAllowedSlots.Contains(placementId))
-    {
-      var allowed = string.Join(", ", Plugin.SpellAssignAllowedSlots.OrderBy(x => x));
-      return new() { Success = false, Message = $"Slot {placementId} is not allowed for spell assignment. Allowed slots: {allowed}." };
-    }
-
     string playerName = playerEntity.GetUser().CharacterName.ToString();
     var categories = GetSpellAssignTargetCategories(placementId);
     foreach (var category in categories)

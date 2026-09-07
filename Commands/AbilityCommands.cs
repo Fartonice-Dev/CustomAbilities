@@ -199,4 +199,54 @@ internal static class AbilityCommands
     CommandResult result = AbilityService.SpellUnassignCommand(resolvedId, playerEntity);
     ctx.Reply(result.Message);
   }
+
+  [Command("preset save", "ps", description: "Save current ability setup as a preset", adminOnly: false)]
+  public static void SavePresetCommand(ChatCommandContext ctx, string name)
+  {
+    if (string.IsNullOrWhiteSpace(name))
+    {
+      ctx.Reply("Preset name cannot be empty.");
+      return;
+    }
+
+    Entity playerEntity = ctx.Event.SenderCharacterEntity;
+    CommandResult result = PresetService.SavePreset(playerEntity, name);
+    ctx.Reply(result.Message);
+  }
+
+  [Command("preset load", "pl", description: "Load a saved preset", adminOnly: false)]
+  public static void LoadPresetCommand(ChatCommandContext ctx, string name)
+  {
+    if (string.IsNullOrWhiteSpace(name))
+    {
+      ctx.Reply("Preset name cannot be empty.");
+      return;
+    }
+
+    Entity playerEntity = ctx.Event.SenderCharacterEntity;
+    CommandResult result = PresetService.LoadPreset(playerEntity, name);
+    ctx.Reply(result.Message);
+  }
+
+  [Command("preset list", "plist", description: "List saved presets", adminOnly: false)]
+  public static void ListPresetsCommand(ChatCommandContext ctx, int page = 1)
+  {
+    Entity playerEntity = ctx.Event.SenderCharacterEntity;
+    string message = PresetService.ListPresets(playerEntity, page);
+    ctx.Reply(message);
+  }
+
+  [Command("preset delete", "pd", description: "Delete a saved preset", adminOnly: false)]
+  public static void DeletePresetCommand(ChatCommandContext ctx, string name)
+  {
+    if (string.IsNullOrWhiteSpace(name))
+    {
+      ctx.Reply("Preset name cannot be empty.");
+      return;
+    }
+
+    Entity playerEntity = ctx.Event.SenderCharacterEntity;
+    CommandResult result = PresetService.DeletePreset(playerEntity, name);
+    ctx.Reply(result.Message);
+  }
 }
